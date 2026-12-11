@@ -41,11 +41,15 @@ def health(db: Session = Depends(get_db)):
 
 @app.get("/api/tickets")
 def list_tickets(db: Session = Depends(get_db)):
-    tickets = db.scalars(select(models.Ticket).order_by(models.Ticket.id.desc())).all()
-    return [
-        {"id": t.id, "subject": t.subject, "status": t.status, "customer_id": t.customer_id}
-        for t in tickets
-    ]
+    rows = db.execute(
+        select(models.Ticket, models.Customer)
+        .join(models.Customer, models.Customer.id == models.Ticket.customer_id)
+        .order_by(models.Ticket.id.desc())
+    ).all()
+    return [{"id": t.id, "subject": t.subject, "status": t.status,
+             "category": t.category, "sender_email": t.sender_email,
+             "customer_id": c.id, "customer_name": c.name,
+             "created_at": t.created_at} for t, c in rows]
 
 
 @app.get("/api/tickets/{ticket_id}")
@@ -54,10 +58,23 @@ def get_ticket(ticket_id: int, db: Session = Depends(get_db)):
     if not t:
         raise HTTPException(404, "Ticket not found")
     c = db.get(models.Customer, t.customer_id)
-    return {"id": t.id, "subject": t.subject, "body": t.body, "status": t.status,
-            "category": t.category, "sender_email": t.sender_email,
-            "customer": {"id": c.id, "name": c.name, "email": c.email,
-                         "account_status": c.account_status}}
+    inv = db.scalars(select(models.Investigation)
+                     .where(models.Investigation.ticket_id == t.id)
+                     .order_by(models.Investigation.id.desc())).first()
+    ap = db.scalars(select(models.Approval)
+                    .where(models.Approval.ticket_id == t.id)
+                    .order_by(models.Approval.id.desc())).first()
+    return {
+        "id": t.id, "subject": t.subject, "body": t.body, "status": t.status,
+        "category": t.category, "sender_email": t.sender_email,
+        "customer": {"id": c.id, "name": c.name, "email": c.email,
+                     "account_status": c.account_status, "lock_reason": c.lock_reason},
+        "investigation": None if not inv else {
+            "id": inv.id, "confidence": inv.confidence,
+            "recommended_action": inv.recommended_action,
+            "report": inv.report, "created_at": inv.created_at},
+        "approval": approval_view(db, ap) if ap else None,
+    }
 
 
 @app.post("/api/tickets/{ticket_id}/investigate")

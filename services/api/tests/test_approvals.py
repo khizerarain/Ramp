@@ -124,3 +124,11 @@ def test_unknown_user_is_unauthorized(env):
     _, _, aid = make_case(Session)
     r = client.post(f"/api/approvals/{aid}/approve", headers={"X-User": "mallory"})
     assert r.status_code == 401
+
+
+def test_ticket_detail_includes_investigation_and_approval(env):
+    client, Session = env
+    _, tid, aid = make_case(Session)
+    body = client.get(f"/api/tickets/{tid}").json()
+    assert body["approval"]["id"] == aid
+    assert body["investigation"]["recommended_action"] == "unlock_account"
