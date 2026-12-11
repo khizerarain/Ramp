@@ -1,4 +1,5 @@
 import json
+import time
 
 import httpx
 from sqlalchemy import select
@@ -59,16 +60,32 @@ TOOLS = [
 ]
 
 
+RETRYABLE = {429, 500, 502, 503, 504}
+
+
 def _call_llm(messages: list[dict]) -> dict:
-    r = httpx.post(
-        URL,
-        headers={"Authorization": f"Bearer {settings.openrouter_api_key}"},
-        json={"model": settings.openrouter_model, "messages": messages,
-              "tools": TOOLS, "tool_choice": "auto", "temperature": 0},
-        timeout=60,
-    )
-    r.raise_for_status()
-    return r.json()["choices"][0]["message"]
+    last: Exception | None = None
+    for attempt in range(3):
+        try:
+            r = httpx.post(
+                URL,
+                headers={"Authorization": f"Bearer {settings.openrouter_api_key}"},
+                json={"model": settings.openrouter_model, "messages": messages,
+                      "tools": TOOLS, "tool_choice": "auto", "temperature": 0},
+                timeout=60,
+            )
+            if r.status_code in RETRYABLE:
+                raise httpx.HTTPStatusError("retryable", request=r.request, response=r)
+            r.raise_for_status()
+            return r.json()["choices"][0]["message"]
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code not in RETRYABLE:
+                raise  # a 401 or 400 is a real bug, so don't retry it
+            last = e
+        except httpx.TransportError as e:
+            last = e
+        time.sleep(2 ** attempt)
+    raise last  # type: ignore[misc]
 
 
 def _ticket_prompt(t: models.Ticket) -> str:
