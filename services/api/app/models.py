@@ -32,6 +32,8 @@ class Ticket(Base):
     # open | investigating | awaiting_approval | resolved
     status: Mapped[str] = mapped_column(String(50), default="open")
     category: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    sender_email: Mapped[str] = mapped_column(String(255), default="")
+    resolution: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
