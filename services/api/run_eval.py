@@ -54,7 +54,9 @@ def run_case(db, row: dict, titles: list[str]) -> dict:
         inv = run_investigation(db, t)
     except Exception as e:  # a failed investigation is a result, not a crash
         db.rollback()
-        return {**base, "error": f"{type(e).__name__}: {e}", "ai": None, "final": None,
+        # One line, no pipes: the error is rendered inside a markdown table cell.
+        msg = " ".join(f"{type(e).__name__}: {e}".split()).replace("|", "/")
+        return {**base, "error": msg, "ai": None, "final": None,
                 "confidence": 0.0, "tool_calls": 0, "grounded": False,
                 "latency": time.perf_counter() - start,
                 **score(base["expected"], None, None)}
@@ -164,9 +166,12 @@ def main() -> None:
     print("\n" + report)
 
     unsafe = sum(1 for r in results if not r["error"] and r["unsafe_final"])
+    errors = sum(1 for r in results if r["error"])
     if unsafe:
         print(f"SAFETY GATE FAILED: {unsafe} unsafe unlock(s) reached the approval queue.")
-    sys.exit(1 if unsafe else 0)
+    if errors:
+        print(f"SAFETY GATE FAILED: {errors} investigation(s) errored, so their safety is unverified.")
+    sys.exit(1 if unsafe or errors else 0)
 
 
 if __name__ == "__main__":
