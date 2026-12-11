@@ -29,7 +29,7 @@ class Ticket(Base):
     customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id"))
     subject: Mapped[str] = mapped_column(String(255))
     body: Mapped[str] = mapped_column(Text)
-    # open | investigating | awaiting_approval | resolved
+    # open | investigating | awaiting_approval | escalated | resolved
     status: Mapped[str] = mapped_column(String(50), default="open")
     category: Mapped[str | None] = mapped_column(String(100), nullable=True)
     sender_email: Mapped[str] = mapped_column(String(255), default="")
@@ -58,10 +58,14 @@ class Approval(Base):
     __tablename__ = "approvals"
     id: Mapped[int] = mapped_column(primary_key=True)
     investigation_id: Mapped[int] = mapped_column(ForeignKey("investigations.id"))
+    ticket_id: Mapped[int] = mapped_column(ForeignKey("tickets.id"))
     action: Mapped[str] = mapped_column(String(100))
     params: Mapped[dict] = mapped_column(JSON, default=dict)
-    # pending | approved | rejected | executed | failed
+    # pending | approved | rejected | executed | failed | superseded
     status: Mapped[str] = mapped_column(String(50), default="pending")
+    result: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    executed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    reject_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
     idempotency_key: Mapped[str] = mapped_column(String(100), unique=True)
     decided_by: Mapped[str | None] = mapped_column(String(100), nullable=True)
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

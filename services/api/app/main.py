@@ -2,10 +2,12 @@ from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from app import agent, models
+from app import agent, approvals, models
+from app.auth import current_user
 from app.config import settings
 from app.db import Base, engine, get_db
 
@@ -76,3 +78,42 @@ def audit(db: Session = Depends(get_db)):
     rows = db.scalars(select(models.AuditLog).order_by(models.AuditLog.id.desc()).limit(100)).all()
     return [{"id": a.id, "actor": a.actor, "event": a.event, "entity": a.entity,
              "entity_id": a.entity_id, "details": a.details, "at": a.created_at} for a in rows]
+
+
+class RejectBody(BaseModel):
+    reason: str = ""
+
+
+def approval_view(db: Session, a: models.Approval) -> dict:
+    inv = db.get(models.Investigation, a.investigation_id)
+    t = db.get(models.Ticket, a.ticket_id)
+    rep = inv.report or {}
+    return {"id": a.id, "status": a.status, "action": a.action,
+            "ticket_id": a.ticket_id, "ticket_subject": t.subject,
+            "confidence": inv.confidence, "summary": rep.get("summary"),
+            "ai_proposed_action": rep.get("ai_proposed_action"),
+            "policy_overrides": rep.get("policy_overrides", []),
+            "decided_by": a.decided_by, "result": a.result,
+            "reject_reason": a.reject_reason}
+
+
+@app.get("/api/approvals")
+def list_approvals(status: str | None = None, db: Session = Depends(get_db)):
+    q = select(models.Approval).order_by(models.Approval.id.desc())
+    if status:
+        q = q.where(models.Approval.status == status)
+    return [approval_view(db, a) for a in db.scalars(q).all()]
+
+
+@app.post("/api/approvals/{approval_id}/approve")
+def approve_approval(approval_id: int, user: dict = Depends(current_user),
+                     db: Session = Depends(get_db)):
+    ap, replayed = approvals.approve(db, approval_id, user)
+    return {**approval_view(db, ap), "replayed": replayed}
+
+
+@app.post("/api/approvals/{approval_id}/reject")
+def reject_approval(approval_id: int, body: RejectBody,
+                    user: dict = Depends(current_user), db: Session = Depends(get_db)):
+    ap = approvals.reject(db, approval_id, user, body.reason)
+    return approval_view(db, ap)

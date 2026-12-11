@@ -4,7 +4,7 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import models, policy, tools
+from app import approvals, models, policy, tools
 from app.audit import log
 from app.config import settings
 
@@ -148,6 +148,7 @@ def run_investigation(db: Session, ticket: models.Ticket) -> models.Investigatio
     ticket.status = "awaiting_approval"
     db.commit()
     db.refresh(inv)
+    approvals.create_for_investigation(db, ticket, inv)
 
     log(db, "ai-agent", "investigation_completed", "investigation", inv.id,
         {"ticket_id": ticket.id, "action": inv.recommended_action,
