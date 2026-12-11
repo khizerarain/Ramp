@@ -32,6 +32,8 @@ export default function TicketPage() {
   const rep = inv?.report;
   const mismatch = t.sender_email.toLowerCase() !== t.customer.email.toLowerCase();
   const overridden = rep?.ai_proposed_action && rep.ai_proposed_action !== rep.recommended_action;
+  const idp = t.approval?.result?.idp as
+    { provider: string; attempts?: number; request_id?: string; replayed?: boolean } | undefined;
 
   return (
     <div className="space-y-5">
@@ -152,6 +154,13 @@ export default function TicketPage() {
                 </>
               )}
               {t.approval.status === "executed" && <p className="text-sm text-green-700">Action executed and logged.</p>}
+              {t.approval.status === "executed" && idp && (
+                <p className="mt-1 text-xs text-slate-500">
+                  Identity provider: {idp.provider} · {idp.attempts ?? 1} attempt(s)
+                  {idp.request_id && <> · request {idp.request_id}</>}
+                  {idp.replayed && " · replayed (idempotent)"}
+                </p>
+              )}
               {t.approval.status === "failed" && (
                 <ErrorBox message={`Execution was blocked: ${String((t.approval.result as { error?: string } | null)?.error ?? "unknown")}. The ticket was escalated.`} />
               )}

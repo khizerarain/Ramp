@@ -2,16 +2,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import models, policy
+from app.idp import get_idp
 
 
 class ActionBlocked(Exception):
     pass
-
-
-def _idp_unlock(email: str, idempotency_key: str) -> dict:
-    """Stand-in for the customer's identity-provider API.
-    Phase 6 replaces this with a real adapter that sends the idempotency key."""
-    return {"provider": "mock-idp", "email": email, "unlocked": True, "key": idempotency_key}
 
 
 def _unlock_account(db: Session, ticket, customer, approval, actor: str) -> dict:
@@ -26,7 +21,8 @@ def _unlock_account(db: Session, ticket, customer, approval, actor: str) -> dict
     if blockers:
         raise ActionBlocked("; ".join(blockers))
 
-    api = _idp_unlock(customer.email, approval.idempotency_key)
+    # Called before our own commit: if the commit fails, a retry replays the same key.
+    api = get_idp().unlock(customer.email, approval.idempotency_key)
     customer.account_status = "active"
     customer.lock_reason = None
     customer.failed_login_count = 0

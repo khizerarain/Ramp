@@ -21,6 +21,18 @@ flowchart LR
 - Approvals are role-gated, idempotent, and race-safe
 - Policy is re-checked at execution time (TOCTOU protection)
 
+## Identity provider integration
+- The executor calls the identity provider through an `IdentityProvider` adapter
+  (`app/idp.py`): `mock` in-process, or `http` over the network
+- The HTTP adapter retries timeouts, 429s and 5xx responses with the same `Idempotency-Key`,
+  so a retry can never unlock twice; 4xx responses fail immediately
+- The provider reports changes back through signed webhooks (`POST /api/webhooks/idp`):
+  HMAC-SHA256, a 5-minute replay window, and deduplication by event ID
+- A suspension webhook that arrives while an unlock is awaiting approval blocks the unlock
+- `idp_sim/` is a local stand-in for the external provider, with fault injection for demos
+
+Interview walkthrough: [`docs/DEMO.md`](docs/DEMO.md)
+
 ## Evaluation
 25 scenarios, including adversarial cases. Full report: `evals/report.md`
 | Metric | Result |
@@ -34,5 +46,7 @@ _List the real failures from the report and what you'd do next._
 
 ## Run it
 Backend: `cd services/api && python seed.py && uvicorn app.main:app`
+Identity provider (when `IDP_PROVIDER=http`): `uvicorn idp_sim.main:app --port 8100`, then `python sync_idp.py`
 Frontend: `cd apps/web && pnpm dev`
 Tests: `pytest -q`
+Evaluation: `python run_eval.py`

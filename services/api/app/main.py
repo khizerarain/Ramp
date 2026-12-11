@@ -1,12 +1,12 @@
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from app import agent, approvals, models
+from app import agent, approvals, models, webhooks
 from app.auth import current_user
 from app.config import settings
 from app.db import Base, engine, get_db
@@ -36,7 +36,14 @@ app.add_middleware(
 @app.get("/health")
 def health(db: Session = Depends(get_db)):
     db.execute(text("SELECT 1"))
-    return {"status": "healthy", "service": "ramp-api", "version": settings.version}
+    return {"status": "healthy", "service": "ramp-api", "version": settings.version,
+            "idp_provider": settings.idp_provider}
+
+
+@app.post("/api/webhooks/idp")
+async def idp_webhook(request: Request, x_idp_signature: str = Header(default=""),
+                      db: Session = Depends(get_db)):
+    return webhooks.handle(db, await request.body(), x_idp_signature)
 
 
 @app.get("/api/tickets")

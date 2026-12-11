@@ -11,5 +11,15 @@ class Settings(BaseSettings):
     openrouter_model: str = "openai/gpt-4o-mini"
     cors_origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
 
+    # Identity provider integration. "mock" = in-process stand-in, "http" = real HTTP adapter.
+    idp_provider: str = "mock"
+    # 127.0.0.1, not localhost: on Windows "localhost" tries IPv6 first and adds ~2s per call.
+    idp_base_url: str = "http://127.0.0.1:8100"
+    idp_api_token: str = "dev-idp-token"
+    idp_timeout_seconds: float = 5.0
+    # Shared secret for signed webhooks in both directions. Override outside local dev.
+    idp_webhook_secret: str = "dev-webhook-secret"
+    ramp_webhook_url: str = "http://127.0.0.1:8000/api/webhooks/idp"
+
 
 settings = Settings()
