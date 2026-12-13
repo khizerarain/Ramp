@@ -161,7 +161,7 @@ def run_investigation(db: Session, ticket: models.Ticket) -> models.Investigatio
         recommended_action=final["recommended_action"],
     )
     db.add(inv)
-    ticket.category = final.get("category")
+    ticket.category = str(final.get("category") or "other")[:100]  # model output, String(100)
     ticket.status = "awaiting_approval"
     db.commit()
     db.refresh(inv)

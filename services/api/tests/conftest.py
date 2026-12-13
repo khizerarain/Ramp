@@ -1,3 +1,5 @@
+import os
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -15,10 +17,17 @@ def mock_idp(monkeypatch):
     monkeypatch.setattr(settings, "idp_provider", "mock")
 
 
+TEST_DB = os.getenv("TEST_DATABASE_URL", "sqlite://")
+
+
 @pytest.fixture()
 def env():
-    engine = create_engine("sqlite://", connect_args={"check_same_thread": False},
-                           poolclass=StaticPool)
+    if TEST_DB.startswith("sqlite"):
+        engine = create_engine(TEST_DB, connect_args={"check_same_thread": False},
+                               poolclass=StaticPool)
+    else:
+        engine = create_engine(TEST_DB)
+    Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
     Session = sessionmaker(bind=engine, autoflush=False)
 
@@ -32,3 +41,5 @@ def env():
     app.dependency_overrides[get_db] = override
     yield TestClient(app), Session  # no "with": skips the real-DB lifespan
     app.dependency_overrides.clear()
+    Base.metadata.drop_all(engine)
+    engine.dispose()

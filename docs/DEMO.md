@@ -6,8 +6,13 @@ exactly once."*
 
 ## Setup (before the interview)
 
-Set `IDP_PROVIDER=http` and a `WEBHOOK_SECRET` in `services/api/.env` (see `.env.example`),
-then use three terminals. All backend commands
+**Option A, one command (Docker):** `cp .env.example .env`, fill in `OPENROUTER_API_KEY` and
+`WEBHOOK_SECRET`, then `make up && make seed`. Open with: *"One command brings up the database,
+API, UI, and a mock customer identity provider."* Run `send_webhook.py` with
+`docker compose exec api python send_webhook.py`.
+
+**Option B, local processes:** set `IDP_PROVIDER=http` and a `WEBHOOK_SECRET` in
+`services/api/.env` (see `.env.example`), then use three terminals. All backend commands
 run from `services/api` with the venv active (`.\.venv\Scripts\Activate.ps1` on Windows).
 
 ```powershell

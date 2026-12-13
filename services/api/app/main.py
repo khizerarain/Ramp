@@ -2,7 +2,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
@@ -106,7 +106,7 @@ def audit(db: Session = Depends(get_db)):
 
 
 class RejectBody(BaseModel):
-    reason: str = ""
+    reason: str = Field(default="", max_length=500)  # Approval.reject_reason is String(500)
 
 
 def approval_view(db: Session, a: models.Approval) -> dict:

@@ -62,6 +62,15 @@ def test_redelivered_event_is_processed_once(env):
     assert count_events(Session, "webhook_received") == 1
 
 
+def test_overlong_event_id_is_400_not_a_db_error(env):
+    client, Session = env
+    make_case(Session)
+    r = post_event(client, event("user.locked", id_="e" * 101))
+    assert r.status_code == 400
+    with Session() as db:
+        assert db.scalars(select(models.WebhookEvent)).all() == []
+
+
 def test_unknown_customer_is_acknowledged_but_ignored(env):
     client, _ = env
     r = post_event(client, event("user.locked", email="nobody@x.com"))

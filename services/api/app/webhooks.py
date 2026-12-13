@@ -52,6 +52,8 @@ def handle(db: Session, body: bytes, signature: str) -> dict:
         event_id, event_type, data = str(event["id"]), str(event["type"]), dict(event["data"])
     except (ValueError, KeyError, TypeError):
         raise HTTPException(400, "Webhook body must be JSON with id, type and data")
+    if not 0 < len(event_id) <= 100 or len(event_type) > 100:  # WebhookEvent column sizes
+        raise HTTPException(400, "Webhook id and type must be at most 100 characters")
 
     outcome = _apply(db, event_type, data)
     db.add(models.WebhookEvent(event_id=event_id, type=event_type, payload=event,

@@ -1,8 +1,12 @@
 import json
+import os
 from pathlib import Path
 
-from app import models
-from app.db import Base, SessionLocal, engine
+if os.getenv("APP_ENV") == "production":
+    raise SystemExit("Refusing to reset the database when APP_ENV=production.")
+
+from app import models  # noqa: E402
+from app.db import Base, SessionLocal, engine  # noqa: E402
 
 DOCS = [
     ("Account Lockout Policy",

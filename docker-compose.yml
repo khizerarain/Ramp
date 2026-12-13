@@ -1,0 +1,70 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ramp
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ramp_dev_password}
+      POSTGRES_DB: ramp
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ramp -d ramp"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Stand-in for the customer's identity provider. Sends signed webhooks back to the API.
+  mock-idp:
+    build: ./services/api
+    command: ["uvicorn", "idp_sim.main:app", "--host", "0.0.0.0", "--port", "8100"]
+    environment:
+      IDP_API_TOKEN: ${IDP_API_TOKEN:-dev-idp-token}
+      IDP_WEBHOOK_SECRET: ${IDP_WEBHOOK_SECRET:-dev-webhook-secret}
+      RAMP_WEBHOOK_URL: http://api:8000/api/webhooks/idp
+    ports:
+      - "8100:8100"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8100/admin/state')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build: ./services/api
+    environment:
+      DATABASE_URL: postgresql+psycopg://ramp:${POSTGRES_PASSWORD:-ramp_dev_password}@db:5432/ramp
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-openai/gpt-4o-mini}
+      CORS_ORIGINS: '["http://localhost:3000","http://127.0.0.1:3000"]'
+      APP_ENV: demo
+      IDP_PROVIDER: ${IDP_PROVIDER:-http}
+      IDP_BASE_URL: ${IDP_BASE_URL:-http://mock-idp:8100}
+      IDP_API_TOKEN: ${IDP_API_TOKEN:-dev-idp-token}
+      IDP_WEBHOOK_SECRET: ${IDP_WEBHOOK_SECRET:-dev-webhook-secret}
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:-}
+    depends_on:
+      db:
+        condition: service_healthy
+      mock-idp:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  web:
+    build:
+      context: ./apps/web
+      args:
+        NEXT_PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:8000}
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+
+volumes:
+  pgdata:

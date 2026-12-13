@@ -94,6 +94,15 @@ def test_reject_then_approve_conflicts(env):
         assert db.get(models.Ticket, tid).status == "open"
 
 
+def test_overlong_reject_reason_is_422_not_a_db_error(env):
+    client, Session = env
+    _, _, aid = make_case(Session)
+    r = client.post(f"/api/approvals/{aid}/reject", headers=AGENT, json={"reason": "x" * 501})
+    assert r.status_code == 422
+    with Session() as db:
+        assert db.get(models.Approval, aid).status == "pending"
+
+
 def test_unknown_user_is_unauthorized(env):
     client, Session = env
     _, _, aid = make_case(Session)
