@@ -56,6 +56,52 @@ def test_client_errors_are_not_retried():
     assert not isinstance(e.value, IdPUnavailable) and len(calls) == 1
 
 
+def test_gives_up_after_max_attempts():
+    calls = []
+
+    def handler(req):
+        calls.append(req)
+        return httpx.Response(503)
+
+    idp, _ = adapter(handler)
+    with pytest.raises(IdPUnavailable, match="3 attempts"):
+        idp.unlock("a@x.com", "k1")
+    assert len(calls) == 3
+
+
+class FakeIdP:
+    name = "fake"
+
+    def __init__(self):
+        self.calls = []
+
+    def unlock(self, email, idempotency_key):
+        self.calls.append((email, idempotency_key))
+        return {"provider": self.name, "unlocked": True}
+
+
+def test_unlock_passes_the_approvals_idempotency_key(env, monkeypatch):
+    client, Session = env
+    _, _, aid = make_case(Session)
+    fake = FakeIdP()
+    monkeypatch.setattr(actions, "get_idp", lambda: fake)
+    r = client.post(f"/api/approvals/{aid}/approve", headers=SUP)
+    assert r.json()["status"] == "executed"
+    with Session() as db:
+        key = db.get(models.Approval, aid).idempotency_key
+    assert fake.calls == [("a@x.com", key)]
+
+
+def test_double_approval_calls_the_provider_once(env, monkeypatch):
+    client, Session = env
+    _, _, aid = make_case(Session)
+    fake = FakeIdP()
+    monkeypatch.setattr(actions, "get_idp", lambda: fake)
+    client.post(f"/api/approvals/{aid}/approve", headers=SUP)
+    client.post(f"/api/approvals/{aid}/approve", headers=SUP)
+    assert len(fake.calls) == 1
+
+
 def test_unreachable_provider_raises_unavailable():
     def handler(req):
         raise httpx.ConnectError("refused", request=req)

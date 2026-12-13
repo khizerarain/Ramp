@@ -34,6 +34,8 @@ class Ticket(Base):
     category: Mapped[str | None] = mapped_column(String(100), nullable=True)
     sender_email: Mapped[str] = mapped_column(String(255), default="")
     resolution: Mapped[str | None] = mapped_column(Text, nullable=True)
+    external_id: Mapped[str | None] = mapped_column(String(100), unique=True, nullable=True)
+    source: Mapped[str] = mapped_column(String(50), default="manual")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 

@@ -21,5 +21,8 @@ class Settings(BaseSettings):
     idp_webhook_secret: str = "dev-webhook-secret"
     ramp_webhook_url: str = "http://127.0.0.1:8000/api/webhooks/idp"
 
+    # Signed ticket intake from the support platform. Empty = intake disabled (fail closed).
+    webhook_secret: str = ""
+
 
 settings = Settings()

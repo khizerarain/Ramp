@@ -6,7 +6,7 @@ from pydantic import BaseModel
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from app import agent, approvals, models, webhooks
+from app import agent, approvals, intake, models, webhooks
 from app.auth import current_user
 from app.config import settings
 from app.db import Base, engine, get_db
@@ -24,6 +24,7 @@ app = FastAPI(
     version=settings.version,
     lifespan=lifespan,
 )
+app.include_router(intake.router)
 
 app.add_middleware(
     CORSMiddleware,

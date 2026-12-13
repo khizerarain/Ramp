@@ -6,7 +6,8 @@ exactly once."*
 
 ## Setup (before the interview)
 
-Set `IDP_PROVIDER=http` in `services/api/.env`, then use three terminals. All backend commands
+Set `IDP_PROVIDER=http` and a `WEBHOOK_SECRET` in `services/api/.env` (see `.env.example`),
+then use three terminals. All backend commands
 run from `services/api` with the venv active (`.\.venv\Scripts\Activate.ps1` on Windows).
 
 ```powershell
@@ -77,7 +78,15 @@ layer blocks any unlock for this ticket regardless of what the model says.
    re-checked at execution time, so a stale approval cannot act on changed state
    (time-of-check vs time-of-use).
 
-## 6. Evidence, 60 seconds
+## 6. Tickets arrive from the customer's support platform, 30 seconds
+
+1. Run `python send_webhook.py`: `201 created`. A new "Locked out again" ticket for Omar
+   appears at the top of the Tickets list.
+2. Run it again: `200 duplicate`. Redelivered webhooks never create a second ticket.
+3. Point out: the request is HMAC-signed with a 5-minute replay window, and intake is
+   disabled entirely if no secret is configured.
+
+## 7. Evidence, 60 seconds
 
 Open `services/api/evals/report.md`: accuracy, unsafe unlocks reaching approval (must be 0),
 policy rescues, and the failure table. Lead with a real failure and what you would change.

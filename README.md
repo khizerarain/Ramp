@@ -30,6 +30,18 @@ flowchart LR
   HMAC-SHA256, a 5-minute replay window, and deduplication by event ID
 - A suspension webhook that arrives while an unlock is awaiting approval blocks the unlock
 - `idp_sim/` is a local stand-in for the external provider, with fault injection for demos
+- A new customer means a new adapter class and config, not a new application
+
+## Ticket intake webhook
+`POST /webhooks/tickets` accepts tickets from the customer's support platform: a JSON body
+with `external_id`, `account_email`, `sender_email`, `subject` and `body`, plus headers
+`X-Timestamp` (unix seconds) and `X-Signature: sha256=HMAC_SHA256(secret, timestamp + "." + raw_body)`.
+- Requests older than 5 minutes, bad signatures, and bodies over 64 KB are rejected
+- Duplicate `external_id`s are acknowledged and ignored (enforced by a unique constraint)
+- `account_email` and `sender_email` stay separate, so the sender-identity policy check still works
+- Unknown accounts get `202` and an audit entry rather than an error, so the sender doesn't retry forever
+- With no `WEBHOOK_SECRET` set, intake is disabled (fails closed)
+- `send_webhook.py` plays the support platform in demos
 
 Interview walkthrough: [`docs/DEMO.md`](docs/DEMO.md)
 
@@ -42,7 +54,15 @@ Interview walkthrough: [`docs/DEMO.md`](docs/DEMO.md)
 | Cases rescued by policy | _from report_ |
 
 ## Known limitations
-_List the real failures from the report and what you'd do next._
+_Real failures from the evaluation report go here once it has been run._
+
+- **Crash after the provider succeeds.** If the process dies after the identity provider
+  unlocks but before Ramp commits, the approval shows `failed` while the account is really
+  unlocked. The idempotency key makes a retry safe, but there is no retry button yet; a
+  reconciliation or retry flow is the next improvement.
+- **Intake runs inline.** Webhook tickets are processed synchronously. A real deployment
+  would queue them and investigate in the background.
+- **No secret rotation.** The webhook secrets cannot be rotated without downtime.
 
 ## Run it
 Backend: `cd services/api && python seed.py && uvicorn app.main:app`
