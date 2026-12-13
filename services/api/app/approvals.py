@@ -33,14 +33,37 @@ def create_for_investigation(db: Session, ticket: models.Ticket,
     return ap
 
 
-def _claim(db: Session, approval_id: int, new_status: str, user: dict) -> bool:
+def _claim(db: Session, approval_id: int, new_status: str, user: dict,
+           from_status: str = "pending") -> bool:
     res = db.execute(
         update(models.Approval)
-        .where(models.Approval.id == approval_id, models.Approval.status == "pending")
+        .where(models.Approval.id == approval_id, models.Approval.status == from_status)
         .values(status=new_status, decided_by=user["name"], decided_at=_now())
     )
     db.commit()
     return res.rowcount == 1
+
+
+def _execute(db: Session, approval_id: int, user: dict) -> models.Approval:
+    ap = db.get(models.Approval, approval_id)
+    try:
+        result = actions.execute(db, ap, user["name"])
+        ap.status = "executed"
+        ap.result = result
+        ap.executed_at = _now()
+        db.commit()  # action effects and approval status commit together
+        log(db, "system", "action_executed", "approval", ap.id,
+            {"action": ap.action, "result": result})
+    except Exception as e:
+        db.rollback()
+        ap = db.get(models.Approval, approval_id)
+        ap.status = "failed"
+        ap.result = {"error": str(e)}
+        db.get(models.Ticket, ap.ticket_id).status = "escalated"
+        db.commit()
+        log(db, "system", "action_failed", "approval", ap.id,
+            {"action": ap.action, "error": str(e)})
+    return ap
 
 
 def approve(db: Session, approval_id: int, user: dict) -> tuple[models.Approval, bool]:
@@ -64,24 +87,28 @@ def approve(db: Session, approval_id: int, user: dict) -> tuple[models.Approval,
     db.refresh(ap)
     log(db, f"user:{user['name']}", "approval_approved", "approval", ap.id,
         {"action": ap.action})
-    try:
-        result = actions.execute(db, ap, user["name"])
-        ap.status = "executed"
-        ap.result = result
-        ap.executed_at = _now()
-        db.commit()  # action effects and approval status commit together
-        log(db, "system", "action_executed", "approval", ap.id,
-            {"action": ap.action, "result": result})
-    except Exception as e:
-        db.rollback()
-        ap = db.get(models.Approval, approval_id)
-        ap.status = "failed"
-        ap.result = {"error": str(e)}
-        db.get(models.Ticket, ap.ticket_id).status = "escalated"
-        db.commit()
-        log(db, "system", "action_failed", "approval", ap.id,
-            {"action": ap.action, "error": str(e)})
-    return ap, False
+    return _execute(db, ap.id, user), False
+
+
+def retry(db: Session, approval_id: int, user: dict) -> models.Approval:
+    ap = db.get(models.Approval, approval_id)
+    if not ap:
+        raise HTTPException(404, "Approval not found")
+    if not can_approve(user["role"], ap.action):
+        log(db, f"user:{user['name']}", "permission_denied", "approval", ap.id,
+            {"action": ap.action, "role": user["role"]})
+        raise HTTPException(403, f"Role '{user['role']}' cannot retry '{ap.action}'")
+    if ap.status != "failed":
+        raise HTTPException(409, f"Only failed approvals can be retried (status is {ap.status})")
+    ticket = db.get(models.Ticket, ap.ticket_id)
+    if ticket.status != "escalated":
+        raise HTTPException(409, f"Ticket is now '{ticket.status}'; it changed since the failure")
+    if not _claim(db, ap.id, "approved", user, from_status="failed"):
+        db.refresh(ap)
+        raise HTTPException(409, f"Approval is already {ap.status}")
+    db.refresh(ap)
+    log(db, f"user:{user['name']}", "approval_retried", "approval", ap.id, {"action": ap.action})
+    return _execute(db, ap.id, user)
 
 
 def reject(db: Session, approval_id: int, user: dict, reason: str) -> models.Approval:

@@ -1,13 +1,16 @@
 "use client";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useSyncExternalStore } from "react";
-import { USERS, getUser, setUser } from "@/lib/api";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useSyncExternalStore } from "react";
+import { SESSION_KEY, parseSession, setSession } from "@/lib/api";
 
 function subscribe(onChange: () => void) {
   window.addEventListener("storage", onChange);
   return () => window.removeEventListener("storage", onChange);
 }
+
+// The raw string is a stable snapshot; a parsed object would be new on every read.
+const readRaw = () => localStorage.getItem(SESSION_KEY);
 
 const LINKS = [
   { href: "/", label: "Overview" },
@@ -18,11 +21,19 @@ const LINKS = [
 
 export function Nav() {
   const path = usePathname();
-  const user = useSyncExternalStore(subscribe, getUser, () => "maria");
+  const router = useRouter();
+  const raw = useSyncExternalStore(subscribe, readRaw, () => undefined);
+  const session = parseSession(raw ?? null);
 
-  function change(name: string) {
-    setUser(name);
-    window.location.reload(); // refetch everything under the new identity
+  useEffect(() => {
+    if (raw === null && path !== "/login") router.replace("/login");
+  }, [raw, path, router]);
+
+  if (path === "/login") return null;
+
+  function logout() {
+    setSession(null);
+    router.replace("/login");
   }
 
   return (
@@ -42,14 +53,11 @@ export function Nav() {
           );
         })}
       </nav>
-      <div className="mt-6 border-t border-slate-200 pt-4">
-        <label className="mb-1 block text-xs font-medium text-slate-500">Acting as</label>
-        <select value={user} onChange={(e) => change(e.target.value)}
-          className="w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm">
-          {Object.entries(USERS).map(([name, role]) => (
-            <option key={name} value={name}>{name} ({role})</option>
-          ))}
-        </select>
+      <div className="mt-6 border-t border-slate-200 pt-4 text-sm">
+        {session && <div className="mb-2 text-slate-600">{session.name} ({session.role})</div>}
+        <button onClick={logout} className="w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm hover:bg-slate-50">
+          Sign out
+        </button>
       </div>
     </aside>
   );

@@ -113,6 +113,6 @@ def test_unknown_user_is_unauthorized(env):
 def test_ticket_detail_includes_investigation_and_approval(env):
     client, Session = env
     _, tid, aid = make_case(Session)
-    body = client.get(f"/api/tickets/{tid}").json()
+    body = client.get(f"/api/tickets/{tid}", headers=AGENT).json()
     assert body["approval"]["id"] == aid
     assert body["investigation"]["recommended_action"] == "unlock_account"

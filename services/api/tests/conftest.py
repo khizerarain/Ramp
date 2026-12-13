@@ -21,7 +21,8 @@ TEST_DB = os.getenv("TEST_DATABASE_URL", "sqlite://")
 
 
 @pytest.fixture()
-def env():
+def env(monkeypatch):
+    monkeypatch.setattr(settings, "auth_mode", "dev")  # these tests use the X-User stand-in
     if TEST_DB.startswith("sqlite"):
         engine = create_engine(TEST_DB, connect_args={"check_same_thread": False},
                                poolclass=StaticPool)

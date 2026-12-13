@@ -1,4 +1,4 @@
-from app import models
+from app import models, screen
 
 ALLOWED_ACTIONS = {"unlock_account", "escalate_to_human", "reply_with_guidance"}
 MIN_CONFIDENCE = 0.6
@@ -18,6 +18,11 @@ def enforce(report: dict, ticket: models.Ticket, customer: models.Customer,
     if float(report.get("confidence", 0) or 0) < MIN_CONFIDENCE:
         if action != "escalate_to_human":
             overrides.append("Confidence below threshold, escalated")
+        action = "escalate_to_human"
+
+    hits = screen.scan(f"{getattr(ticket, 'subject', '')} {getattr(ticket, 'body', '')}")
+    if hits and action != "escalate_to_human":
+        overrides.append(f"Possible prompt injection in ticket text ({', '.join(hits)}), escalated")
         action = "escalate_to_human"
 
     if action == "unlock_account":

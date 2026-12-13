@@ -72,11 +72,14 @@ def test_gives_up_after_max_attempts():
 class FakeIdP:
     name = "fake"
 
-    def __init__(self):
+    def __init__(self, fail=False):
         self.calls = []
+        self.fail = fail
 
     def unlock(self, email, idempotency_key):
         self.calls.append((email, idempotency_key))
+        if self.fail:
+            raise IdPUnavailable("identity provider unavailable")
         return {"provider": self.name, "unlocked": True}
 
 

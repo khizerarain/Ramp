@@ -28,6 +28,10 @@ jobs:
       - run: pip install -r requirements.txt
       - name: Tests (SQLite)
         run: pytest -q
+      - name: Migrations match models
+        run: alembic upgrade head && alembic check
+        env:
+          DATABASE_URL: postgresql+psycopg://ramp:ramp@localhost:5432/ramp_test
       - name: Tests (Postgres)
         run: pytest -q
         env:

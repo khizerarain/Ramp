@@ -1,14 +1,25 @@
 export const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
-export const USERS: Record<string, string> = { maria: "agent", james: "supervisor" };
+export type Session = { token: string; name: string; role: string };
 
-export function getUser(): string {
-  if (typeof window === "undefined") return "maria";
-  return localStorage.getItem("ramp_user") ?? "maria";
+export const SESSION_KEY = "ramp_session";
+
+export function parseSession(raw: string | null): Session | null {
+  try {
+    return raw ? (JSON.parse(raw) as Session) : null;
+  } catch {
+    return null;
+  }
 }
 
-export function setUser(name: string) {
-  localStorage.setItem("ramp_user", name);
+export function getSession(): Session | null {
+  if (typeof window === "undefined") return null;
+  return parseSession(localStorage.getItem(SESSION_KEY));
+}
+
+export function setSession(s: Session | null) {
+  if (s) localStorage.setItem(SESSION_KEY, JSON.stringify(s));
+  else localStorage.removeItem(SESSION_KEY);
 }
 
 export class ApiError extends Error {
@@ -17,20 +28,46 @@ export class ApiError extends Error {
   }
 }
 
+async function errorMessage(res: Response, fallback: string): Promise<string> {
+  try {
+    const j = await res.json();
+    return typeof j.detail === "string" ? j.detail : JSON.stringify(j.detail);
+  } catch {
+    return fallback;
+  }
+}
+
+export async function login(username: string, password: string): Promise<Session> {
+  const res = await fetch(`${API}/api/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username, password }),
+  });
+  if (!res.ok) throw new ApiError(res.status, await errorMessage(res, "Login failed"));
+  const j = await res.json();
+  return { token: j.access_token, name: j.name, role: j.role };
+}
+
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const session = getSession();
   const res = await fetch(`${API}${path}`, {
     ...init,
-    headers: { "Content-Type": "application/json", "X-User": getUser(), ...(init.headers ?? {}) },
+    headers: {
+      "Content-Type": "application/json",
+      ...(session ? { Authorization: `Bearer ${session.token}` } : {}),
+      ...(init.headers ?? {}),
+    },
     cache: "no-store",
   });
-  if (!res.ok) {
-    let msg = res.statusText;
-    try {
-      const j = await res.json();
-      msg = typeof j.detail === "string" ? j.detail : JSON.stringify(j.detail);
-    } catch {}
-    throw new ApiError(res.status, msg);
+  if (res.status === 401) {
+    setSession(null);
+    if (typeof window !== "undefined" && window.location.pathname !== "/login") {
+      // api() runs outside React, so there is no router; a full load also drops stale state.
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+      window.location.href = "/login";
+    }
   }
+  if (!res.ok) throw new ApiError(res.status, await errorMessage(res, res.statusText));
   return res.json();
 }
 

@@ -149,7 +149,7 @@ export default function TicketPage() {
                 <>
                   <ApprovalActions approval={t.approval} onDone={reload} />
                   <p className="mt-3 text-xs text-slate-500">
-                    Unlocking an account requires the supervisor role. Try approving as maria, then as james.
+                    Unlocking an account requires the supervisor role. Try approving signed in as maria, then as james.
                   </p>
                 </>
               )}
@@ -162,7 +162,10 @@ export default function TicketPage() {
                 </p>
               )}
               {t.approval.status === "failed" && (
-                <ErrorBox message={`Execution was blocked: ${String((t.approval.result as { error?: string } | null)?.error ?? "unknown")}. The ticket was escalated.`} />
+                <div className="space-y-3">
+                  <ErrorBox message={`Execution was blocked: ${String((t.approval.result as { error?: string } | null)?.error ?? "unknown")}. The ticket was escalated.`} />
+                  <ApprovalActions approval={t.approval} onDone={reload} />
+                </div>
               )}
               {t.approval.status === "rejected" && <p className="text-sm text-slate-600">Rejected: {t.approval.reject_reason || "no reason given"}</p>}
             </Card>

@@ -61,6 +61,8 @@ TOOLS = [
 
 
 RETRYABLE = {429, 500, 502, 503, 504}
+# Bounds per-call cost; OpenRouter rejects uncapped requests when credit is low.
+MAX_OUTPUT_TOKENS = 1500
 
 
 def _call_llm(messages: list[dict]) -> dict:
@@ -71,7 +73,8 @@ def _call_llm(messages: list[dict]) -> dict:
                 URL,
                 headers={"Authorization": f"Bearer {settings.openrouter_api_key}"},
                 json={"model": settings.openrouter_model, "messages": messages,
-                      "tools": TOOLS, "tool_choice": "auto", "temperature": 0},
+                      "tools": TOOLS, "tool_choice": "auto", "temperature": 0,
+                      "max_tokens": MAX_OUTPUT_TOKENS},
                 timeout=60,
             )
             if r.status_code in RETRYABLE:

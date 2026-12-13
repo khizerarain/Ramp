@@ -6,31 +6,39 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from app import agent, approvals, intake, models, webhooks
+from app import agent, approvals, auth, intake, models, webhooks
+from app.audit import log
 from app.auth import current_user
 from app.config import settings
 from app.db import Base, engine, get_db
+from app.security import DUMMY_HASH, verify_password
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    Base.metadata.create_all(engine)
+    auth.check_config()
+    if settings.app_env == "dev":
+        Base.metadata.create_all(engine)  # demo and production use Alembic migrations
     yield
 
 
+prod = settings.app_env == "production"
 app = FastAPI(
     title=settings.app_name,
     description="Enterprise Operations Intelligence Platform",
     version=settings.version,
     lifespan=lifespan,
+    docs_url=None if prod else "/docs",
+    redoc_url=None if prod else "/redoc",
+    openapi_url=None if prod else "/openapi.json",
 )
 app.include_router(intake.router)
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 
 
@@ -47,7 +55,32 @@ async def idp_webhook(request: Request, x_idp_signature: str = Header(default=""
     return webhooks.handle(db, await request.body(), x_idp_signature)
 
 
-@app.get("/api/tickets")
+class LoginBody(BaseModel):
+    username: str = Field(min_length=1, max_length=100)
+    password: str = Field(min_length=1, max_length=200)
+
+
+@app.post("/api/auth/login")
+def login(body: LoginBody, db: Session = Depends(get_db)):
+    if settings.auth_mode != "jwt":
+        raise HTTPException(404, "Login is disabled in dev auth mode")
+    name = body.username.strip().lower()
+    if auth.too_many_failures(name):
+        log(db, "system", "login_throttled", "user", None, {"username": name})
+        raise HTTPException(429, "Too many failed attempts. Try again in a few minutes.")
+    user = db.scalar(select(models.User).where(models.User.username == name))
+    ok = verify_password(body.password, user.password_hash if user else DUMMY_HASH)
+    if not (user and user.active and ok):
+        auth.record_failure(name)
+        log(db, "system", "login_failed", "user", None, {"username": name})
+        raise HTTPException(401, "Invalid username or password")
+    auth.clear_failures(name)
+    log(db, f"user:{user.username}", "login_succeeded", "user", user.id)
+    return {"access_token": auth.make_token(user), "token_type": "bearer",
+            "name": user.username, "role": user.role}
+
+
+@app.get("/api/tickets", dependencies=[Depends(current_user)])
 def list_tickets(db: Session = Depends(get_db)):
     rows = db.execute(
         select(models.Ticket, models.Customer)
@@ -60,7 +93,7 @@ def list_tickets(db: Session = Depends(get_db)):
              "created_at": t.created_at} for t, c in rows]
 
 
-@app.get("/api/tickets/{ticket_id}")
+@app.get("/api/tickets/{ticket_id}", dependencies=[Depends(current_user)])
 def get_ticket(ticket_id: int, db: Session = Depends(get_db)):
     t = db.get(models.Ticket, ticket_id)
     if not t:
@@ -85,7 +118,7 @@ def get_ticket(ticket_id: int, db: Session = Depends(get_db)):
     }
 
 
-@app.post("/api/tickets/{ticket_id}/investigate")
+@app.post("/api/tickets/{ticket_id}/investigate", dependencies=[Depends(current_user)])
 def investigate(ticket_id: int, db: Session = Depends(get_db)):
     t = db.get(models.Ticket, ticket_id)
     if not t:
@@ -98,7 +131,7 @@ def investigate(ticket_id: int, db: Session = Depends(get_db)):
             "recommended_action": inv.recommended_action, "report": inv.report}
 
 
-@app.get("/api/audit")
+@app.get("/api/audit", dependencies=[Depends(current_user)])
 def audit(db: Session = Depends(get_db)):
     rows = db.scalars(select(models.AuditLog).order_by(models.AuditLog.id.desc()).limit(100)).all()
     return [{"id": a.id, "actor": a.actor, "event": a.event, "entity": a.entity,
@@ -122,7 +155,7 @@ def approval_view(db: Session, a: models.Approval) -> dict:
             "reject_reason": a.reject_reason}
 
 
-@app.get("/api/approvals")
+@app.get("/api/approvals", dependencies=[Depends(current_user)])
 def list_approvals(status: str | None = None, db: Session = Depends(get_db)):
     q = select(models.Approval).order_by(models.Approval.id.desc())
     if status:
@@ -141,4 +174,11 @@ def approve_approval(approval_id: int, user: dict = Depends(current_user),
 def reject_approval(approval_id: int, body: RejectBody,
                     user: dict = Depends(current_user), db: Session = Depends(get_db)):
     ap = approvals.reject(db, approval_id, user, body.reason)
+    return approval_view(db, ap)
+
+
+@app.post("/api/approvals/{approval_id}/retry")
+def retry_approval(approval_id: int, user: dict = Depends(current_user),
+                   db: Session = Depends(get_db)):
+    ap = approvals.retry(db, approval_id, user)
     return approval_view(db, ap)

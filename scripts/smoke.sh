@@ -20,6 +20,15 @@ code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$API/webhooks/tickets" \
   -H "X-Signature: sha256=bad" --data-binary "$body")
 [ "$code" = "401" ] || { echo "expected 401, got $code"; exit 1; }
 
-echo "4. ticket is visible";  curl -fsS "$API/api/tickets" | grep -q "Smoke test $ts"
-echo "5. identity provider reachable"; curl -fsS "$IDP/admin/state" > /dev/null
+echo "4. anonymous access is rejected"
+code=$(curl -s -o /dev/null -w '%{http_code}' "$API/api/tickets")
+[ "$code" = "401" ] || { echo "expected 401, got $code"; exit 1; }
+
+echo "5. login, then the ticket is visible"
+token=$(curl -fsS -X POST "$API/api/auth/login" -H "Content-Type: application/json" \
+  -d '{"username":"james","password":"demo-password"}' \
+  | python3 -c 'import sys,json; print(json.load(sys.stdin)["access_token"])')
+curl -fsS "$API/api/tickets" -H "Authorization: Bearer $token" | grep -q "Smoke test $ts"
+
+echo "6. identity provider reachable"; curl -fsS "$IDP/admin/state" > /dev/null
 echo "SMOKE OK"

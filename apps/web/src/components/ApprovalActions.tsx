@@ -15,9 +15,7 @@ export function ApprovalActions({ approval, onDone }: { approval: Approval; onDo
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState("");
 
-  if (approval.status !== "pending") return null;
-
-  async function act(kind: "approve" | "reject") {
+  async function act(kind: "approve" | "reject" | "retry") {
     setBusy(true);
     setErr(null);
     try {
@@ -32,6 +30,19 @@ export function ApprovalActions({ approval, onDone }: { approval: Approval; onDo
       setBusy(false);
     }
   }
+
+  if (approval.status === "failed") {
+    return (
+      <div className="space-y-2">
+        <button disabled={busy} onClick={() => act("retry")}
+          className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-50">
+          Retry action
+        </button>
+        {err && <ErrorBox message={err} />}
+      </div>
+    );
+  }
+  if (approval.status !== "pending") return null;
 
   return (
     <div className="space-y-3">
